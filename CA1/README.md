@@ -17,3 +17,28 @@ The project architecture is divided into three main packages:
 - **`BrakeController`**: Manages brake pressure, caps it at `100%`, simulates ABS using alternating `60%` and `90%` pressure pulses, and supports emergency braking.
 - **`AdaptiveCruise`**: Calculates the safe following distance as half the vehicle's speed in km/h, expressed in meters. Depending on the distance to the vehicle ahead, it gradually accelerates, maintains speed, brakes, or applies emergency braking. Hysteresis prevents rapid switching between acceleration and braking.
 - **`AutoDriver`**: Corrects lane deviations greater than `0.5 meters` through steering adjustments. In case of sensor failure, it centers the steering wheel and applies gentle braking.
+
+## Tests
+
+Run with `mvn test`. Tests live in `src/test/java/autopilot/core`, one file per class.
+
+**Naming convention:** `methodName_stateUnderTest_expectedBehavior`
+(e.g. `changeTo_illegalTransition_throwsIllegalGearChangeException`).
+
+**Parameter sources:**
+
+| Source | Used for |
+|---|---|
+| `@CsvFileSource` | `GearBox.changeTo` transition table (`src/test/resources/gearbox/*.csv`) |
+| `@CsvSource` | `SteeringController.update`/`selfCenter`, `BrakeController.apply`, `AdaptiveCruise.safeDistanceFor` |
+| `@MethodSource` | `AdaptiveCruise.update` decisions, `AutoDriver.tick` sensor failures |
+| `@EnumSource` | `BrakeController.emergencyBrake`, `GearBox.changeTo` (same gear) |
+| `@ValueSource` | invalid (negative / NaN / infinite) inputs of every method |
+
+**AutoDriverTest fixes:** unclear names (`test1`), magic numbers, sensors and driver rebuilt in every
+test, duplicated lane / sensor-failure tests (now parameterized), and five assertions per test
+(now one assertion against a whole expected `DriveResult`).
+
+**Notes:** `AdaptiveCruise.proportionalBrake`'s `safeDistance == 0.0` branch is unreachable
+(at 0 km/h every distance is already an emergency or above the safe distance).
+`GearBox` never allows a shift back into `P`, nor `D -> N` or `N -> R`; the tests document this behavior.
