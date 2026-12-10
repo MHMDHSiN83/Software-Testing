@@ -1,0 +1,330 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric}
+
+% بسته xepersian باید آخرین بسته باشد
+\usepackage{xepersian}
+\settextfont{Vazirmatn} % اگر در Overleaf فونت نبود، به XB Niloofar یا FreeFarsi تغییر بده
+
+\title{\textbf{گزارش تمرین چهارم آزمون نرم‌افزار} \\ \large پوشش آزمون، مدل‌سازی جعبه سیاه/سفید و آزمون جهش}
+\author{[نام و نام خانوادگی اعضای گروه]}
+\date{آذر ۱۴۰۵}
+
+\begin{document}
+\maketitle
+
+% ==========================================
+% مرحله صفر: ساخت خط پایه با هوش مصنوعی
+% ==========================================
+\section{مرحله صفر: ساخت خط پایه با هوش مصنوعی (\lr{Baseline AI})}
+
+\begin{itemize}
+    \item \textbf{ابزار و مدل مورد استفاده:} \lr{Antigravity ([نام مدل را اینجا بنویس])}
+    \item \textbf{پرامپت استفاده‌شده:} یک پرامپت استاندارد بدون اشاره به تله‌های کدی یا معیارهای خاص، شامل درخواست تولید مجموعه تست \lr{JUnit 5} در پکیج \lr{baseline\_ai}، جدول اولیه \lr{EP/BVA} و مدل اولیه \lr{FSM} بر اساس ۳ کلاس \lr{src/main/java}.
+    \item \textbf{خطاهای کامپایل یا تست‌های ناموفق:} هر ۲۸ تست تولیدشده در اولین اجرا بدون هیچ‌گونه خطای کامپایل یا شکست (\lr{0 failures, 0 errors}) پاس شدند و نیازی به اصلاح کد تست نبود.
+\end{itemize}
+
+\begin{table}[h]
+\centering
+\caption{آمار خط پایه تولیدشده توسط هوش مصنوعی (\lr{baseline\_ai})}
+\begin{tabular}{|l|c|c|}
+\hline
+\textbf{معیار (\lr{Metric})} & \textbf{مقدار} & \textbf{جزئیات} \\ \hline
+تعداد کل تست‌ها & ۲۸ & ۲۸ پاس، ۰ خطا، ۰ شکست \\ \hline
+\lr{JaCoCo Line Coverage} & \lr{98.50\%} & ۱۳۱ از ۱۳۳ خط \\ \hline
+\lr{JaCoCo Branch Coverage} & \lr{96.08\%} & ۹۸ از ۱۰۲ شاخه \\ \hline
+\lr{PITest Mutation Coverage} & \lr{90.12\%} & ۱۵۵ از ۱۷۲ موتانت کشته شده (۱۷ زنده) \\ \hline
+\lr{PITest Test Strength} & \lr{90.12\%} & ۱۵۵ از ۱۷۲ (۰ مورد \lr{NO\_COVERAGE}) \\ \hline
+\end{tabular}
+\end{table}
+
+\noindent \textbf{برداشت اولیه:} در نگاه اول، پوشش خط \lr{98.50\%} و پوشش شاخه \lr{96.08\%} در \lr{JaCoCo} بسیار امیدوارکننده به نظر می‌رسد. با این حال، گزارش \lr{PITest} نشان می‌دهد با وجود اینکه تست‌ها به خطِ کدِ تمامی ۱۷۲ موتانت رسیده‌اند (\lr{0 NO\_COVERAGE})، همچنان ۱۷ موتانت زنده مانده‌اند. بنابراین، صرفِ اتکا به اعداد بالای پوشش ساختاری گمراه‌کننده است و این مجموعه تست دارای نقاط کور در اوراکل‌ها (\lr{Assert}ها) و حالات مرزی است.
+
+% ==========================================
+% بخش اول: تحلیل و آزمون مدل‌سازی جعبه سیاه
+% ==========================================
+\section{بخش اول: تحلیل و آزمون مدل‌سازی جعبه سیاه (\lr{EP, BVA, FSM})}
+
+\subsection{نقد خروجی هوش مصنوعی در مرحله صفر}
+با مقایسه \lr{baseline\_models.md} با منطق واقعی کد پایه، ایرادهای زیر شناسایی شدند:
+\begin{enumerate}
+    \item \textbf{نقص در تحلیل مقادیر مرزی (\lr{BVA}):} هوش مصنوعی در چند بازه کلیدی نقاط دقیق $B-1, B, B+1$ را کامل نیاورده است؛ از جمله جا انداختن نقاط \lr{17} و \lr{99} برای بازه سنی \lr{[16, 100]}، نقاط \lr{1} و \lr{99} برای \lr{scholarshipPercent} (\lr{[0, 100]}) و نقطه \lr{29} برای مرز تخفیف وفاداری (\lr{age <= 30}).
+    \item \textbf{نقض جامعیت (\lr{Completeness}):} برای متد عمومی \lr{calculatePayableAmount(Participant)} پارتیشن نامعتبر \lr{participant == null} (که منجر به \lr{NullPointerException} می‌شود) و برای متدهای \lr{pay} و \lr{cancel} ورودی‌های نامعتبر \lr{null} و شناسه ناشناس نادیده گرفته شده‌اند.
+    \item \textbf{ناقص بودن فضای حالت در \lr{FSM}:} مدل هوش مصنوعی حالت سیستم را صرفاً به مقادیر صریح \lr{Status} محدود کرده و متغیرهای ضمنی مؤثر بر گذارها (به‌ویژه \lr{failedAttempts}، \lr{lockedUntilEpochMinute}، ظرفیت فعال و صف انتظار) را تحلیل نکرده است؛ برای نمونه، پس از بازگشایی قفل (\lr{UNLOCKED}) شمارنده \lr{failedAttempts} صفر نمی‌شود و اولین شکست بعدی بلافاصله دوباره منجر به \lr{LOCKED} می‌شود.
+\end{enumerate}
+
+\subsection{جدول نهایی \lr{EP} و \lr{BVA}}
+\begin{table}[h]
+\centering
+\scriptsize
+\caption{جدول نهایی افراز هم‌ارزی، مقادیر مرزی دقیق و متدهای تست متناظر در \lr{blackbox}}
+\begin{tabular}{|p{2.3cm}|p{2.4cm}|p{2.1cm}|p{2.4cm}|p{3.8cm}|}
+\hline
+\textbf{ورودی / متد} & \textbf{پارتیشن معتبر} & \textbf{پارتیشن نامعتبر} & \textbf{مقادیر مرزی ($B\pm1$)} & \textbf{نام تست در \lr{BlackBoxEpBvaTest}} \\ \hline
+\lr{capacity} & $[1, +\infty)$ & $(-\infty, 0]$ & \lr{0, 1, 2} & \lr{constructorRejectsInvalidCapacity} / \lr{constructorAcceptsValidCapacityBoundaries} \\ \hline
+\lr{basePrice} & $[0, +\infty)$ & $(-\infty, -1]$ & \lr{-1, 0, 1} & \lr{constructorRejectsNegativeBasePrice} / \lr{constructorAcceptsValidBasePriceBoundaries} \\ \hline
+\lr{age} (ثبت‌نام) & $[16, 100]$ & $(-\infty, 15], [101, +\infty)$ & \lr{15, 16, 17, 99, 100, 101} & \lr{registerAgeBoundaryValues} \\ \hline
+\lr{completedCourses} & $[0, +\infty)$ & $(-\infty, -1]$ & \lr{-1, 0, 1} & \lr{registerCompletedCoursesBoundaryValues} / \lr{calculatePayableAmountCompletedCoursesBoundaries} \\ \hline
+\lr{scholarshipPercent} & $[0, 100]$ (زیرکلاس) & $(-\infty, -1], [101, +\infty)$ & \lr{-1, 0, 1, 99, 100, 101} & \lr{registerScholarshipPercentBoundaryValues} \\ \hline
+\lr{age} (تخفیف وفاداری) & عادی: $\le 30$؛ بورسیه: همه & عادی: $> 30$ & \lr{29, 30, 31} & \lr{calculatePayableAmountRegularAgeDependentBoundary} / \lr{...ScholarshipAgeDependentBoundary} \\ \hline
+سقف تخفیف کل & $[0, 100]$ & $> 100$ (سقف‌گذاری) & \lr{89+10, 90+10, 91+10} & \lr{calculatePayableAmountTotalDiscountCapBoundaries} \\ \hline
+ظرفیت فعال & $< cap$، $\ge cap$ & --- & \lr{cap-1, cap, cap+1} & \lr{registerCapacityBoundariesCapMinusOneCapAndCapPlusOne} \\ \hline
+\lr{failedAttempts} & $\{0, 1\}$، $\ge 2$ & --- & \lr{1, 2, 3} & \lr{payFailedAttemptsBoundariesOneTwoThree} \\ \hline
+زمان در \lr{LOCKED} & $< L$، $\ge L$ & --- & \lr{L-1, L, L+1} & \lr{payLockoutExpirationTimeBoundaries} \\ \hline
+\lr{participant} / \lr{id} & غیرخالی و یکتا & \lr{null}، خالی، تکراری، ناشناس & \lr{null, "", "   "} & \lr{registerRejectsNullParticipant}, \lr{registerRejectsBlankIds}, \lr{payAndCancelHandleNullAndUnknownParticipantId} \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{استدلال فضای حالت و نمودار دستی \lr{FSM}}
+فضای حالت واقعی کلاس \lr{CourseEnrollment} علاوه بر مقادیر صریح \lr{Enum Status} (شامل \lr{NEW, REJECTED, PENDING\_PAYMENT, WAITLISTED, LOCKED, ENROLLED, CANCELLED})، به متغیرهای ضمنی زیر نیز وابسته است:
+\begin{itemize}
+    \item \lr{failedAttempts}: تعیین‌کننده گذار از \lr{PENDING\_PAYMENT} به \lr{LOCKED} و همچنین قفل شدن فوری پس از \lr{UNLOCKED}.
+    \item \lr{lockedUntilEpochMinute}: تعیین‌کننده زمان مجاز برای بازگشایی قفل در مقایسه با \lr{nowEpochMinute}.
+    \item \lr{activeEnrollmentCount()} و صف \lr{waitlist}: تعیین‌کننده ورود به \lr{PENDING\_PAYMENT} یا \lr{WAITLISTED} و ارتقای نفر بعدی پس از \lr{REFUNDED}.
+\end{itemize}
+
+\begin{figure}[h]
+\centering
+% ====== برای تحویل نهایی، tikzpicture زیر را حذف کن و عکس دستی را بگذار ======
+% \includegraphics[width=0.95\textwidth]{fsm_handdrawn.jpg}
+\begin{latin}
+\begin{tikzpicture}[
+    state/.style={rectangle, rounded corners, draw=black, thick, minimum width=2.4cm, minimum height=0.8cm, align=center, font=\scriptsize\bfseries},
+    term/.style={state, double},
+    legal/.style={->, >=Stealth, thick},
+    illegal/.style={->, >=Stealth, dashed, red!70!black},
+    lbl/.style={font=\tiny, align=center}
+]
+    \node[state] (NEW) at (0, 6) {NEW};
+    \node[term] (REJ) at (-5.5, 4) {REJECTED};
+    \node[state] (PEND) at (0, 3.5) {PENDING\_PAYMENT};
+    \node[state] (WAIT) at (5.5, 4) {WAITLISTED};
+    \node[state] (LOCK) at (-4.5, 0.5) {LOCKED};
+    \node[state] (ENR) at (0, 0.5) {ENROLLED};
+    \node[term] (CANC) at (5.5, 0.5) {CANCELLED};
+
+    % Legal transitions
+    \draw[legal] (NEW) -- node[lbl, above left] {register [invalid]\\/ audit(REJECTED)} (REJ);
+    \draw[legal] (NEW) -- node[lbl, right] {register [valid \& active$<$cap]\\/ audit(PAYMENT\_REQUIRED)} (PEND);
+    \draw[legal] (NEW) -- node[lbl, above right] {register [valid \& active$\ge$cap]\\/ enqueue, audit(WAITLISTED)} (WAIT);
+
+    \draw[legal] (WAIT) -- node[lbl, above] {promote() [on REFUNDED]\\/ dequeue, audit(PROMOTED)} (PEND);
+    \draw[legal] (WAIT) -- node[lbl, right] {cancel()\\/ remove, audit(CANCELLED)} (CANC);
+
+    \draw[legal] (PEND) to[loop left] node[lbl, left] {pay(false,t) [fail+1$<$3]\\/ fail++, audit(FAILED)} (PEND);
+    \draw[legal] (PEND) -- node[lbl, left] {pay(false,t) [fail+1$\ge$3]\\/ lockUntil=t+15, audit(LOCKED)} (LOCK);
+    \draw[legal] (PEND) -- node[lbl, right] {pay(true,t)\\/ fail=0, audit(ACCEPTED)} (ENR);
+    \draw[legal] (PEND) -- node[lbl, above right] {cancel()\\/ audit(CANCELLED)} (CANC);
+
+    \draw[legal] (LOCK) to[loop below] node[lbl, below] {pay [t$<$lockUntil] OR\\pay(false) [t$\ge$lockUntil] (re-lock)} (LOCK);
+    \draw[legal] (LOCK) -- node[lbl, below] {pay(true,t) [t$\ge$lockUntil]\\/ audit(UNLOCKED, ACCEPTED)} (ENR);
+
+    \draw[legal] (ENR) -- node[lbl, below] {cancel() / audit(REFUNDED),\\promoteNextWaitlisted()} (CANC);
+
+    % Illegal transitions (dashed)
+    \draw[illegal] (WAIT) to[loop right] node[lbl, right] {pay()\\NOT\_PAYABLE} (WAIT);
+    \draw[illegal] (LOCK) to[loop left] node[lbl, left] {cancel()\\NOT\_CANCELLABLE} (LOCK);
+    \draw[illegal] (ENR) to[loop below] node[lbl, below] {pay()\\NOT\_PAYABLE} (ENR);
+    \draw[illegal] (REJ) to[loop below] node[lbl, below] {pay/cancel\\(Illegal)} (REJ);
+    \draw[illegal] (CANC) to[loop below] node[lbl, below] {pay/cancel\\(Illegal)} (CANC);
+\end{tikzpicture}
+\end{latin}
+\caption{نمودار مرجع ماشین حالت متناهی (\lr{FSM}) --- روی کاغذ با دست رسم و جایگزین شود}
+\end{figure}
+
+\subsection{جفت گذارهای بحرانی (\lr{Critical Transition Pairs})}
+\begin{enumerate}
+    \item \textbf{قفل شدن $\leftarrow$ بازگشایی و قفل مجدد فوری:} \lr{PENDING\_PAYMENT $\xrightarrow{3rd\ pay(false)}$ LOCKED $\xrightarrow{pay(false),\ t \ge lockedUntil}$ LOCKED} \\
+    \textit{تست متناظر:} \lr{transitionPair\_LockUnlockAndImmediateRelockOnFailure} \\
+    \textit{ریسک پوشش‌داده‌شده:} اطمینان از اینکه چون \lr{failedAttempts} هنگام \lr{UNLOCKED} صفر نمی‌شود، اولین پرداخت ناموفق پس از پایان زمان قفل بلافاصله دوباره حساب را قفل می‌کند.
+    \item \textbf{لغو با بازپرداخت $\leftarrow$ ارتقا از صف انتظار و پرداخت موفق:} \lr{ENROLLED $\xrightarrow{cancel\ (REFUNDED)}$ CANCELLED} (و همزمان برای نفر صف انتظار: \lr{WAITLISTED $\xrightarrow{promote}$ PENDING\_PAYMENT $\xrightarrow{pay(true)}$ ENROLLED}) \\
+    \textit{تست متناظر:} \lr{transitionPair\_RefundPromotesWaitlistAndPromotedPays} \\
+    \textit{ریسک پوشش‌داده‌شده:} تضمین آزاد شدن ظرفیت و ارتقای صحیح نفر اول صف \lr{FIFO} و امکان پرداخت توسط وی.
+    \item \textbf{لغو در انتظار پرداخت $\leftarrow$ عدم ارتقای صف انتظار و مسدودیت پرداخت:} \lr{PENDING\_PAYMENT $\xrightarrow{cancel\ (CANCELLED)}$ CANCELLED $\xrightarrow{pay(true)}$ CANCELLED (NOT\_PAYABLE)} \\
+    \textit{تست متناظر:} \lr{transitionPair\_CancelPendingDoesNotPromoteAndBlocksPayment} \\
+    \textit{ریسک پوشش‌داده‌شده:} بررسی اینکه لغو پیش از پرداخت باعث ارتقای صف انتظار نمی‌شود و پس از لغو دیگر پرداختی پذیرفته نخواهد شد.
+\end{enumerate}
+
+% ==========================================
+% بخش دوم: تحلیل و آزمون معیارهای پوشش ساختاری
+% ==========================================
+\section{بخش دوم: تحلیل و آزمون معیارهای پوشش ساختاری (\lr{CFG, Edge-Pair, CACC})}
+
+\subsection{تحلیل \lr{CFG}، پوشش \lr{Edge-Pair} و بررسی مسیرهای ناممکن}
+متد هدف \lr{validateParticipant(Participant p)} در خطوط ۷۷ تا ۸۹ کلاس \lr{CourseEnrollment.java} قرار دارد. نگاشت گره‌های نمودار دستی \lr{CFG} به شماره خط‌های کد به صورت زیر است:
+\begin{itemize}
+    \item \textbf{\lr{N1}} (خط ۷۹): \lr{if (p.getId().isBlank())} $\rightarrow$ \textbf{\lr{N2}} (خط ۷۹): \lr{return "EMPTY\_ID"}
+    \item \textbf{\lr{N3}} (خط ۸۰): \lr{if (p.getAge() < 16 || p.getAge() > 100)} $\rightarrow$ \textbf{\lr{N4}} (خط ۸۰): \lr{return "AGE\_OUT\_OF\_RANGE"}
+    \item \textbf{\lr{N5}} (خط ۸۱): \lr{if (p.isBlacklisted())} $\rightarrow$ \textbf{\lr{N6}} (خط ۸۱): \lr{return "BLACKLISTED"}
+    \item \textbf{\lr{N7}} (خط ۸۲): \lr{if (p.getCompletedCourses() < 0)} $\rightarrow$ \textbf{\lr{N8}} (خط ۸۲): \lr{return "INVALID\_HISTORY"}
+    \item \textbf{\lr{N9}} (خط ۸۳): \lr{if (!p.satisfiesCoursePrerequisite(advancedCourse))} $\rightarrow$ \textbf{\lr{N10}} (خط ۸۳): \lr{return "PREREQUISITE"}
+    \item \textbf{\lr{N11}} (خط ۸۴): \lr{if (p instanceof ScholarshipParticipant)}
+    \item \textbf{\lr{N12}} (خط ۸۵): \lr{if (scholarshipPercent < 0 || scholarshipPercent > 100)} $\rightarrow$ \textbf{\lr{N13}} (خط ۸۶): \lr{return "INVALID\_SCHOLARSHIP"}
+    \item \textbf{\lr{N14}} (خط ۸۸): \lr{return null}
+\end{itemize}
+
+\begin{figure}[h]
+\centering
+% ====== برای تحویل نهایی، tikzpicture زیر را حذف کن و عکس دستی را بگذار ======
+% \includegraphics[width=0.9\textwidth]{cfg_handdrawn.jpg}
+\begin{latin}
+\begin{tikzpicture}[
+    node distance=0.65cm and 2.2cm,
+    cond/.style={rectangle, draw=black, thick, minimum width=3.8cm, minimum height=0.6cm, align=center, font=\scriptsize},
+    ret/.style={rectangle, rounded corners, draw=blue!70!black, thick, minimum width=2.8cm, minimum height=0.6cm, align=center, font=\scriptsize},
+    arr/.style={->, >=Stealth, thick},
+    lbl/.style={font=\tiny}
+]
+    \node[cond] (N1) {N1 (L79): id.isBlank()};
+    \node[ret, right=of N1] (N2) {N2 (L79): EMPTY\_ID};
+
+    \node[cond, below=of N1] (N3) {N3 (L80): age$<$16 || age$>$100};
+    \node[ret, right=of N3] (N4) {N4 (L80): AGE\_OUT\_OF\_RANGE};
+
+    \node[cond, below=of N3] (N5) {N5 (L81): isBlacklisted()};
+    \node[ret, right=of N5] (N6) {N6 (L81): BLACKLISTED};
+
+    \node[cond, below=of N5] (N7) {N7 (L82): completedCourses$<$0};
+    \node[ret, right=of N7] (N8) {N8 (L82): INVALID\_HISTORY};
+
+    \node[cond, below=of N7] (N9) {N9 (L83): !satisfiesPrereq()};
+    \node[ret, right=of N9] (N10) {N10 (L83): PREREQUISITE};
+
+    \node[cond, below=of N9] (N11) {N11 (L84): instanceof Scholarship};
+    \node[cond, below=of N11] (N12) {N12 (L85): percent$<$0 || $>$100};
+    \node[ret, right=of N12] (N13) {N13 (L86): INVALID\_SCHOLARSHIP};
+    \node[ret, below=of N12] (N14) {N14 (L88): return null};
+
+    \draw[arr] (N1) -- node[lbl, above] {T} (N2);
+    \draw[arr] (N1) -- node[lbl, left] {F} (N3);
+    \draw[arr] (N3) -- node[lbl, above] {T} (N4);
+    \draw[arr] (N3) -- node[lbl, left] {F} (N5);
+    \draw[arr] (N5) -- node[lbl, above] {T} (N6);
+    \draw[arr] (N5) -- node[lbl, left] {F} (N7);
+    \draw[arr] (N7) -- node[lbl, above] {T} (N8);
+    \draw[arr] (N7) -- node[lbl, left] {F} (N9);
+    \draw[arr] (N9) -- node[lbl, above] {T} (N10);
+    \draw[arr] (N9) -- node[lbl, left] {F} (N11);
+    \draw[arr] (N11) -- node[lbl, left] {T} (N12);
+    \draw[arr] (N11.west) -- ++(-0.8,0) |- node[lbl, left, pos=0.25] {F} (N14.west);
+    \draw[arr] (N12) -- node[lbl, above] {T} (N13);
+    \draw[arr] (N12) -- node[lbl, left] {F} (N14);
+\end{tikzpicture}
+\end{latin}
+\caption{نمودار مرجع گراف کنترل جریان (\lr{CFG}) متد \lr{validateParticipant} --- روی کاغذ با دست رسم و جایگزین شود}
+\end{figure}
+
+\noindent \textbf{فهرست نیازمندی‌های \lr{Edge-Pair} (مسیرهای به طول ۲):} \\
+۱۲ مسیر به طول ۲ در این گراف وجود دارد: \lr{(N1,N3,N4)}، \lr{(N1,N3,N5)}، \lr{(N3,N5,N6)}، \lr{(N3,N5,N7)}، \lr{(N5,N7,N8)}، \lr{(N5,N7,N9)}، \lr{(N7,N9,N10)}، \lr{(N7,N9,N11)}، \lr{(N9,N11,N12)}، \lr{(N9,N11,N14)}، \lr{(N11,N12,N13)} و \lr{(N11,N12,N14)}.
+
+\noindent \textbf{بررسی مسیرهای ناممکن (\lr{Infeasible TRs}):} \\
+تمامی ۱۲ \lr{Edge-Pair} استخراج‌شده \textbf{ممکن (\lr{Feasible})} هستند و هیچ مسیر ناممکنی وجود ندارد؛ زیرا شروط خطوط ۷۹ تا ۸۵ هر کدام روی فیلدهای مستقل از یکدیگر اعمال می‌شوند و تناقض منطقی میان شروط متوالی ایجاد نمی‌شود.
+
+\noindent \textbf{حداقل مسیرهای آزمون (\lr{Minimal Test Paths}) و شکاف \lr{baseline\_ai}:} \\
+برای پوشش ۱۰۰٪ تمامی گره‌ها، یال‌ها و \lr{Edge-Pair}ها، دقیقاً \textbf{۸ مسیر آزمون} کافی است (۶ مسیر خطا + ۲ مسیر معتبر برای کاربر عادی و بورسیه) که در کلاس \lr{WhiteBoxCfgEdgePairTest} پیاده‌سازی شده‌اند. \\
+\textit{شکاف کشف‌شده در \lr{baseline\_ai}:} در متد \lr{validateParticipant}، مجموعه تست \lr{baseline\_ai} به پوشش ۱۰۰٪ خط و شاخه رسیده و هر ۱۲ \lr{Edge-Pair} ممکن را به‌صورت ضمنی در تست‌های عمومی اعتبارسنجی پوشش داده بود، اما تست ایزوله‌ای برای هر مسیر نداشت (۴ شاخه از قلم‌افتاده در گزارش \lr{JaCoCo} خط پایه مربوط به متدهای \lr{promoteNextWaitlisted} و \lr{activeEnrollmentCount} بودند).
+
+\subsection{تحلیل پوشش منطقی \lr{CACC} و شکاف آن با \lr{Branch Coverage}}
+در متد \lr{calculatePayableAmount} (خطوط ۹۴ تا ۹۶)، گزاره شرطی تخفیف وفاداری برابر است با:
+$$P = A \land B \land (C \lor D)$$
+که در آن $A$: \lr{completedCourses > 0}، $B$: \lr{hasPassedPlacementTest()}، $C$: \lr{age <= 30} و $D$: \lr{instanceof ScholarshipParticipant} است.
+
+\begin{table}[h]
+\centering
+\scriptsize
+\caption{جدول \lr{CACC} برای گزاره تخفیف وفاداری و تست‌های متناظر در \lr{WhiteBoxCaccTest}}
+\begin{tabular}{|c|c|c|c|c|c|p{3.2cm}|p{5.4cm}|}
+\hline
+\textbf{تست} & $A$ & $B$ & $C$ & $D$ & $P$ & \textbf{\lr{Major Clause}} & \textbf{نام متد در \lr{WhiteBoxCaccTest}} \\ \hline
+\lr{T1} & \lr{T} & \lr{T} & \lr{T} & \lr{F} & \lr{T} & مرجع مثبت ($A, B, C$) & \lr{cacc\_T1\_TrueBaseForClausesABC\_LoyaltyApplied} \\ \hline
+\lr{T2} & \lr{F} & \lr{T} & \lr{T} & \lr{F} & \lr{F} & جفت \lr{(T1,T2)} برای $A$ & \lr{cacc\_T2\_MajorClauseA\_False\_NoLoyaltyDiscount} \\ \hline
+\lr{T3} & \lr{T} & \lr{F} & \lr{T} & \lr{F} & \lr{F} & جفت \lr{(T1,T3)} برای $B$ & \lr{cacc\_T3\_MajorClauseB\_False\_NoLoyaltyDiscount} \\ \hline
+\lr{T4} & \lr{T} & \lr{T} & \lr{F} & \lr{F} & \lr{F} & جفت \lr{(T1,T4)} برای $C$ و \lr{(T5,T4)} برای $D$ & \lr{cacc\_T4\_MajorClauseCD\_False\_NoLoyaltyDiscount} \\ \hline
+\lr{T5} & \lr{T} & \lr{T} & \lr{F} & \lr{T} & \lr{T} & جفت \lr{(T5,T4)} برای $D$ & \lr{cacc\_T5\_MajorClauseD\_True\_ScholarshipGrantsLoyaltyDiscount} \\ \hline
+\end{tabular}
+\end{table}
+
+\noindent \textit{شکاف \lr{CACC} در \lr{baseline\_ai}:} تست‌های \lr{baseline\_ai} در \lr{JaCoCo} به پوشش ۱۰۰٪ شاخه روی گزاره وفاداری رسیدند و روی جدول درستی تمام بندها را پوشش دادند؛ اما برای بند $D$ از \lr{scholarshipPercent = 20} (بیشتر از تخفیف پایه ۱۵٪) استفاده شده بود که اثر افزایش سقف بورسیه را با پاداش ۱۰٪ وفاداری ترکیب می‌کرد. در تست \lr{T5} از \lr{WhiteBoxCaccTest} با انتخاب \lr{scholarshipPercent = 10}، تغییر مبلغ از \lr{850} به \lr{750} اثر مستقل بند $D$ را به‌طور دقیق ایزوله می‌کند.
+
+\subsection{تحلیل دربرگیری (\lr{Subsumption})}
+در سلسله‌مراتب معیارهای پوشش ساختاری، هر دو معیار \lr{Edge-Pair} و \lr{CACC} معیار \lr{Branch Coverage} را در بر می‌گیرند ($\text{Edge-Pair} \implies \text{Branch}$ و $\text{CACC} \implies \text{Branch}$)، اما عکس این رابطه برقرار نیست. نتایج همین پروژه نیز نشان می‌دهد که \lr{baseline\_ai} با وجود رسیدن به پوشش شاخه \lr{96.08\%} در \lr{JaCoCo} (و حتی ۱۰۰٪ روی متدهای هدف)، در ایزوله‌سازی اثر مستقل بندهای منطقی (مانند تداخل اثر بورسیه و وفاداری در بند $D$) و پوشش کامل سناریوهای ترکیبی ضعف داشت؛ بنابراین اتکا به \lr{Branch Coverage} به‌تنهایی برای کشف خطاهای منطقی و ترکیبی کافی نیست.
+
+% بخش سوم پس از تکمیل مرحله ۳ اینجا اضافه می‌شود
+
+% ==========================================
+% بخش سوم: آزمون جهش، مدل RIPR و چالش‌های مفهومی
+% ==========================================
+\section{بخش سوم: تحلیل آزمون جهش، مدل \lr{RIPR} و چالش‌های مفهومی}
+
+\subsection{مقایسه آمار قبل و بعد و تحلیل \lr{RIPR}}
+پس از افزودن تست‌های پکیج‌های \lr{blackbox}، \lr{whitebox} و تست‌های هدفمند پکیج \lr{mutation}، تمام ۱۰ موتانت قابل کشتن باقی‌مانده از بین رفتند و تنها ۳ موتانت معادل باقی ماند.
+
+\begin{table}[h]
+\centering
+\scriptsize
+\caption{مقایسه آمار پوشش و آزمون جهش در خط پایه (\lr{baseline\_ai}) در برابر نسخه نهایی}
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{معیار (\lr{Metric})} & \textbf{خط پایه (\lr{baseline\_ai})} & \textbf{نسخه نهایی (کل پکیج‌ها)} & \textbf{تغییر} \\ \hline
+تعداد کل تست‌ها & ۲۸ & ۱۲۵ (۲۸ + ۷۷ + ۱۳ + ۷) & $+97$ \\ \hline
+\lr{JaCoCo Line Coverage} & \lr{98.50\% (131/133)} & \lr{99.25\% (132/133)} & $+0.75\%$ \\ \hline
+\lr{JaCoCo Branch Coverage} & \lr{96.08\% (98/102)} & \lr{98.04\% (100/102)} & $+1.96\%$ \\ \hline
+\lr{PITest Mutation Coverage} & \lr{90.12\% (155/172)} & \lr{98.26\% (169/172)} & $+8.14\%$ \\ \hline
+\lr{PITest Test Strength} & \lr{90.12\% (155/172)} & \lr{98.26\% (169/172)} & $+8.14\%$ \\ \hline
+تعداد موتانت‌های زنده (\lr{SURVIVED}) & ۱۷ & ۳ (همگی معادل) & $-14$ \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+% اسکرین‌شات خلاصه گزارش نهایی PITest (فایل reports/final/pitest/index.html) را اینجا بگذار:
+% \includegraphics[width=0.92\textwidth]{pitest_final_summary.png}
+\caption{خلاصه گزارش نهایی ابزار \lr{PITest} پس از تکمیل تمام پکیج‌های تست}
+\end{figure}
+
+در جدول زیر، ۴ موتانت منتخب از میان ۱۷ موتانت زنده در \lr{baseline\_ai} (شامل موارد شکست در اوراکل/\lr{Revealability} و زیرکلاس \lr{ScholarshipParticipant}) بر اساس زنجیره \lr{RIPR} تحلیل شده‌اند:
+
+\begin{table}[h]
+\centering
+\scriptsize
+\caption{تحلیل \lr{RIPR} برای ۴ موتانت منتخب زنده در خط پایه و تست‌های کشنده در پکیج \lr{mutation}}
+\begin{tabular}{|p{2.2cm}|p{3.6cm}|p{3.6cm}|p{4.8cm}|}
+\hline
+\textbf{کلاس و خط} & \textbf{شرح جهش} & \textbf{مرحله شکست در \lr{baseline\_ai}} & \textbf{تست کشنده در \lr{MutationKillingTest}} \\ \hline
+\lr{CourseEnrollment} خط ۷۲ & \lr{VoidMethodCallMutator}: حذف فراخوانی \lr{audit("PAYMENT\_REQUIRED:...")} & \textbf{\lr{Revealability}} (اوراکل ضعیف): خط اجرا و لاگ آلوده شد، اما تست خط پایه وجود این رویداد در \lr{getAuditLog()} را بررسی نکرده بود. & \lr{killLine72\_registerPaymentRequiredAuditLog} \\ \hline
+\lr{ScholarshipParticipant} خط ۱۷ & \lr{BooleanTrueReturnValsMutator}: بازگرداندن همیشگی \lr{true} در \lr{hasPrerequisiteWaiver()} & \textbf{\lr{Infection}}: خط پایه این متد را فقط برای شیئی با \lr{waiver = true} صدا زده بود؛ در نتیجه خروجی جهش‌یافته با کد اصلی تفاوتی نکرد. & \lr{killScholarshipLine17\_hasPrerequisiteWaiverFalse} \\ \hline
+\lr{CourseEnrollment} خط ۱۰۹ & \lr{RemoveConditionalMutator}: ورود همیشگی به بلوک \lr{if (status == LOCKED)} در \lr{pay} & \textbf{\lr{Revealability}}: برای کاربر \lr{PENDING\_PAYMENT} لاگ اضافی \lr{UNLOCKED} ثبت می‌شد ولی خروجی \lr{PAID} بدون تغییر بود و خط پایه عدم ثبت لاگ را چک نکرد. & \lr{killLine109\_payPendingDoesNotEmitUnlockedAudit} \\ \hline
+\lr{CourseEnrollment} خط ۱۵۸ & \lr{RemoveConditionalMutator}: حذف شرط \lr{status == LOCKED} در \lr{activeEnrollmentCount} & \textbf{\lr{Infection}}: در خط پایه هیچ‌گاه ثبت‌نام کاربر جدید همزمان با پر شدن ظرفیت توسط یک کاربر \lr{LOCKED} تست نشده بود. & \lr{killLine158\_activeCountIncludesPendingEnrolledLockedAndExcludesCancelled} \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{شناسایی و اثبات ۲ موتانت معادل (\lr{Equivalent Mutants})}
+از میان ۳ موتانت باقی‌مانده در گزارش نهایی \lr{PITest}، برهان معادل بودن دو مورد زیر ارائه می‌شود:
+
+\begin{enumerate}
+    \item \textbf{موتانت خط ۹۹ در \lr{CourseEnrollment.calculatePayableAmount}} (\lr{RemoveConditionalMutator\_EQUAL\_ELSE} روی \lr{if (participant instanceof ScholarshipParticipant)}): \\
+    در خط ۹۳، متغیر \lr{discount} با \lr{Math.min(participant.getMaximumDiscountPercent(), 100)} مقداردهی می‌شود. به دلیل چندریختی، برای هر شیء \lr{ScholarshipParticipant} متد بازنویسی‌شده \lr{getMaximumDiscountPercent()} در خط ۲۱ زیرکلاس، از پیش مقدار \lr{Math.max(super.getMaximumDiscountPercent(), scholarshipPercent)} را برمی‌گرداند. اگر \lr{scholarshipPercent} منفی باشد، تخفیف پایه ($\ge 5$) بزرگ‌تر است؛ اگر در بازه $[0, 100]$ باشد، از خط ۹۳ به بعد \lr{discount $\ge$ scholarshipPercent} برقرار است؛ و اگر بالای ۱۰۰ باشد، هم خط ۹۳ و هم خط ۱۰۰ آن را به ۱۰۰ محدود می‌کنند. بنابراین حذف بلوک \lr{if} خط ۹۹ برای هیچ ورودی معتبری رفتار مشاهده‌پذیر متد را تغییر نمی‌دهد.
+    \item \textbf{موتانت خط ۱۴۷ در \lr{CourseEnrollment.promoteNextWaitlisted}} (\lr{RemoveConditionalMutator\_EQUAL\_IF} روی شرط \lr{next != null}): \\
+    صف \lr{waitlist} یک فیلد \lr{private} است و تنها نقطه افزودن شناسه به آن در خط ۶۶ متد \lr{register} قرار دارد که دقیقاً پس از درج یک \lr{EnrollmentRecord} غیر\lr{null} در نگاشت \lr{records} (خط ۶۵) انجام می‌شود. در کل کلاس هیچ عملیاتی برای حذف کلید از \lr{records} یا درج مقدار \lr{null} وجود ندارد. بنابراین به عنوان یک نامتغیر کلاس (\lr{Class Invariant})، برای هر شناسه‌ای که از \lr{waitlist} برداشته می‌شود، \lr{records.get(nextId)} همواره غیر\lr{null} است و جایگزینی شرط با \lr{true} هیچ ورودی متمایزکننده‌ای ندارد.
+\end{enumerate}
+
+\subsection{دو چالش مفهومی}
+\begin{enumerate}
+    \item \textbf{جهش ضعیف بدون جهش قوی (\lr{Weak vs. Strong Mutation}):} \\
+    در متد \lr{calculatePayableAmount}، خط ۹۷ را در نظر بگیرید: \lr{discount = Math.min(100, discount + 10);}. فرض کنید یک موتانت عملگر \lr{+} را به \lr{-} تغییر دهد (\lr{discount - 10}). حال ورودی یک \lr{ScholarshipParticipant} با \lr{scholarshipPercent = 100}، \lr{completedCourses = 1}، \lr{placementTestPassed = true} و \lr{age = 25} را به متد بدهیم. در خط ۹۳ مقدار \lr{discount = 100} است. در خط ۹۷ کد اصلی مقدار ۱۰۰ و کد جهش‌یافته مقدار ۹۰ را تولید می‌کند؛ بنابراین حالت داخلی آلوده شده (\textbf{\lr{Infection}} رخ داده و موتانت به‌صورت \textbf{ضعیف کشته} می‌شود). اما در خط ۱۰۰، دستور \lr{Math.max(discount, scholarshipPercent)} مقدار ۹۰ را دوباره با ۱۰۰ جایگزین می‌کند؛ در نتیجه آلودگی منتشر نمی‌شود (شکست در \lr{Propagation})، خروجی نهایی هر دو برابر با ۰ می‌ماند و موتانت به‌صورت \textbf{قوی زنده} می‌ماند.
+    \item \textbf{چالش پیش‌فرض بنیادین آزمون جهش (خطای فرضی عبورکننده از تست نهایی):} \\
+    فرض کنید در متد \lr{pay} خط ۱۲۰ به جای \lr{record.failedAttempts++;} این منطق ۲ خطی نوشته شده باشد: \lr{if (record.failedAttempts < 5) record.failedAttempts++;} (مثلاً به نیت جلوگیری از سرریز شمارنده). مجموعه تست نهایی ما با وجود امتیاز جهش \lr{98.26\%} حداکثر تا ۴ تلاش ناموفق (قفل، بازگشایی و قفل مجدد فوری) را آزمایش کرده و این خطا را کشف نمی‌کند. از نظر مفهومی، آزمون جهش بر پایه «فرضیه برنامه‌نویس توانمند» و «اثر جفت‌شدگی» روی خطاهای نحوی ساده و مرتبه اول متمرکز است و نمی‌تواند خطاهای منطقی چندخطی یا رفتارهای نهفته در عمق فضای حالت (مقادیر فراتر از سناریوهای تست‌شده) را تضمیناً شکار کند.
+\end{enumerate}
+
+\subsection{جمع‌بندی تحلیلی و قاعده توقف}
+مقایسه آمار خط پایه (\lr{98.50\%} خط، \lr{96.08\%} شاخه و \lr{90.12\%} جهش) با نسخه نهایی (\lr{99.25\%} خط، \lr{98.04\%} شاخه و \lr{98.26\%} جهش) نشان می‌دهد که نقاط کور سیستماتیک هوش مصنوعی در این پروژه عمدتاً سه دسته بودند: (۱) اوراکل‌های ضعیف و نادیده گرفتن اثرات جانبی مانند \lr{auditLog} و مقادیر بازگشتی برخی گترها (شکست در \lr{Revealability})، (۲) پوشش ناقص مرزهای دقیق $B\pm1$ و حالت‌های ترکیبی ظرفیت در حضور رکوردهای \lr{LOCKED} و \lr{CANCELLED}، و (۳) عدم ایزوله‌سازی دقیق بندهای منطقی در زیرکلاس \lr{ScholarshipParticipant}. به همین دلیل، اعداد بالای \lr{JaCoCo} صرفاً اجرای کد را نشان می‌دهند و بدون تحلیل جهش به‌شدت گمراه‌کننده‌اند.
+
+از سوی دیگر، رسیدن به پوشش ۱۰۰٪ در \lr{JaCoCo} یا امتیاز جهش ۱۰۰٪ در \lr{PITest} همیشه ممکن یا منطقی نیست. در همین پروژه، وجود شروط دفاعی دست‌نیافتنی در خط ۱۴۷ (موجب باقی ماندن پوشش شاخه روی \lr{98.04\%} مشابه \lr{Infeasible TRs}) و وجود ۳ موتانت معادل واقعی (موجب توقف امتیاز جهش روی \lr{98.26\%}) نشان می‌دهد که پس از اثبات ناممکن بودن مسیرها و معادل بودن موتانت‌های باقی‌مانده، تلاش برای رسیدن به عدد ۱۰۰٪ بی‌معنی است و قاعده توقف منطقی زمانی است که تمامی نیازمندی‌های ممکن و موتانت‌های قابل کشتن پوشش داده شده باشند.
+
+\end{document}
